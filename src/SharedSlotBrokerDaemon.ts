@@ -219,7 +219,12 @@ const runDaemon = async () => {
         if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
         res.end(error instanceof Error ? error.message : String(error));
       });
-      req.pipe(upstream);
+      // Read without pausing: Bun 1.3's node:http request stops delivering a body it paused for the
+      // upstream's backpressure, so a large upload (a 5 MB multipart part) never reached the runtime
+      // and its call never answered. The upstream request buffers what it can't send yet.
+      req.on("data", (chunk: Buffer) => upstream.write(chunk));
+      req.on("end", () => upstream.end());
+      req.on("error", (error) => upstream.destroy(error));
     });
     // Bun 1.3's node:http upgrade socket cannot pipe a raw handshake back to the client.
     // Accept upgrades on a TCP listener so the runtime handles the handshake and frames itself.
