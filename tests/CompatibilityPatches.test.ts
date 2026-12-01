@@ -10,6 +10,7 @@ test("recognises Bun 1.4 versions", () => {
   expect(isBunVersionAtLeast("1.3.14", "1.4.0")).toBeFalse();
   expect(isBunVersionAtLeast("1.4.0", "1.4.0")).toBeTrue();
   expect(isBunVersionAtLeast("1.4.0-canary.1", "1.4.0")).toBeFalse();
+  expect(isBunVersionAtLeast("1.4.6-canary.1+a22f26641", "1.4.0")).toBeTrue();
   expect(isBunVersionAtLeast("2.0.0", "1.4.0")).toBeTrue();
 });
 
@@ -93,16 +94,22 @@ test("rejects unknown compatibility patch names", () => {
   );
 });
 
-test("uses semver ranges for prereleases, metadata and invalid versions", () => {
-  for (const version of [undefined, "", "invalid", "1.4", "1.4.2junk", "1.4.2-canary.1", "1.4.3-canary.1"]) {
+test("orders prereleases, metadata and invalid versions by semver precedence", () => {
+  for (const version of [undefined, "", "invalid", "1.4", "1.4.2junk", "1.4.2-canary.1"]) {
     expect(isBunVersionAtLeast(version, "1.4.2")).toBeFalse();
   }
+  // A canary holds every earlier release's fixes.
+  expect(isBunVersionAtLeast("1.4.3-canary.1", "1.4.2")).toBeTrue();
   expect(isBunVersionAtLeast("1.4.2+744846f84", "1.4.2")).toBeTrue();
   expect(getDisabledCompatibilityPatches({}, "invalid")).toEqual(new Set());
-  expect(getDisabledCompatibilityPatches({}, "1.4.2-canary.1")).toEqual(new Set());
+  const released = getDisabledCompatibilityPatches({}, "1.4.1");
+  expect(getDisabledCompatibilityPatches({}, "1.4.2-canary.1")).toEqual(released);
   expect(
     getDisabledCompatibilityPatches({ BUN_TEST_CLOUDFLARE_DISABLED_PATCHES: "miniflare-form-data" }, "1.4.2-canary.1"),
-  ).toEqual(new Set(["miniflare-form-data"]));
+  ).toEqual(new Set([...released, "miniflare-form-data"]));
+  expect(getDisabledCompatibilityPatches({}, "1.4.6-canary.1+a22f26641")).toEqual(
+    getDisabledCompatibilityPatches({}, "1.4.5"),
+  );
 });
 
 test("disables only the two newly audited patches starting at Bun 1.4.2", () => {
@@ -132,7 +139,4 @@ test("uses Bun's full revision including prerelease identifiers by default", () 
   expect(result.exitCode).toBe(0);
   const version = result.stdout.toString().trim();
   expect(getDisabledCompatibilityPatches({})).toEqual(getDisabledCompatibilityPatches({}, version));
-  if (version.includes("-canary")) {
-    expect(getDisabledCompatibilityPatches({})).toEqual(new Set());
-  }
 });

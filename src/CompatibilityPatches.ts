@@ -94,9 +94,11 @@ type PatchEnvironment = {
   BUN_TEST_CLOUDFLARE_DISABLED_PATCHES?: string;
 };
 
-// Standard ranges exclude prereleases and reject invalid versions.
+// Ordered by semver precedence: a canary comes after every earlier release, whose fixes it holds, but
+// before its own release, which may still change it. Invalid versions are never at least anything.
+const FULL_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const isBunVersionAtLeast = (version: string | undefined, minimum: string) =>
-  version !== undefined && semver.satisfies(version, `>=${minimum}`);
+  version !== undefined && FULL_VERSION.test(version) && semver.order(version, minimum) >= 0;
 
 const parsePatchNames = (value: string | undefined) =>
   new Set(
