@@ -66,6 +66,21 @@ const slottedHarness = createCloudflareHarness({
   },
 });
 
+// Only a Durable Object, which every supported workerd can load into a slot: the slotted harness's
+// Images binding needs a newer one, and a harness with a binding its slots can't load runs in one
+// runtime, where the calls reach the object through Miniflare's proxy unordered.
+const orderedHarness = createCloudflareHarness({
+  isolatedWorkerSlots: 4,
+  prewarmedWorkerdPoolSize: 1,
+  workers: {
+    ORDERED: {
+      bindings: typeToken<{ COUNTER: DurableObjectNamespace<import("./src/slotted").SlotCounter> }>(),
+      configPath: path.join(import.meta.dir, "wrangler.ordered.toml"),
+      name: "binding-types-ordered",
+    },
+  },
+});
+
 const png1x1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -139,8 +154,8 @@ describe("locally simulated Cloudflare bindings", () => {
 });
 
 test("a slotted object starts the calls made to it in the order they were made", async () => {
-  await slottedHarness.run(async (workers) => {
-    const env = await workers.SLOTTED.getEnv();
+  await orderedHarness.run(async (workers) => {
+    const env = await workers.ORDERED.getEnv();
     const object = () => env.COUNTER.get(env.COUNTER.idFromName("ordered"));
     // Made at once, each through a stub of its own, as a batcher sends several calls to the same
     // object before any returns.
@@ -151,8 +166,8 @@ test("a slotted object starts the calls made to it in the order they were made",
 });
 
 test("a slotted object runs each call's settled awaits to their end before the next call starts", async () => {
-  await slottedHarness.run(async (workers) => {
-    const env = await workers.SLOTTED.getEnv();
+  await orderedHarness.run(async (workers) => {
+    const env = await workers.ORDERED.getEnv();
     const object = () => env.COUNTER.get(env.COUNTER.idFromName("batches"));
     // Two batches sent at once: the runtime delivers each as an event of its own, so the first's
     // values all come before the second's.

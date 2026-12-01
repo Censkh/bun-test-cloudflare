@@ -1,0 +1,11 @@
+name = "binding-types-ordered"
+main = "src/slotted.ts"
+compatibility_date = "2025-08-15"
+
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "SlotCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SlotCounter"]
