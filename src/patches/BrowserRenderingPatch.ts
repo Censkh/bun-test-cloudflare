@@ -1,5 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess from "node:child_process";
-import type http from "node:http";
 import { shouldInstallCompatibilityPatch } from "../CompatibilityPatches";
 
 const browserRenderingProfilePathPattern = /[/\\]miniflare-[^/\\]+[/\\]browser-rendering[/\\]profile-/;
@@ -8,8 +8,15 @@ const browserLaunchStartupTimeoutMs = 30_000;
 const browserLaunchTerminationTimeoutMs = 5_000;
 const pendingBrowserLaunches = new Set<Promise<void>>();
 const pendingBrowserLaunchRequests = new Set<Promise<void>>();
-const pendingBrowserLaunchRequestSettlers: Array<() => void> = [];
 let observedBrowserRenderingLaunchCount = 0;
+
+/** The /browser/launch requests a loopback server is handling, and the launches they started. */
+export type BrowserLaunchServer = { launches: Set<Promise<void>>; requests: Set<Promise<void>> };
+
+type BrowserLaunchRequest = { server: BrowserLaunchServer; settle: () => void };
+
+// The launch request a Chrome spawn was made for: Miniflare spawns it while handling the request.
+const browserLaunchRequestScope = new AsyncLocalStorage<BrowserLaunchRequest>();
 
 export const isBrowserRenderingLaunch = (_command: string, args?: readonly unknown[]) => {
   return (
@@ -20,39 +27,55 @@ export const isBrowserRenderingLaunch = (_command: string, args?: readonly unkno
   );
 };
 
-const settleOneBrowserLaunchRequest = () => {
-  pendingBrowserLaunchRequestSettlers.shift()?.();
-};
+export const createBrowserLaunchServer = (): BrowserLaunchServer => ({ launches: new Set(), requests: new Set() });
 
-export const trackBrowserRenderingLaunchRequest = (response: http.ServerResponse) => {
-  let settled = false;
+/**
+ * Runs Miniflare's handler of a /browser/launch request, tracked until it has spawned Chrome (which
+ * trackBrowserLaunch() then tracks) or settled. Its response ending says nothing: the handler goes on
+ * when workerd drops the request, and makes the profile directory and spawns Chrome later.
+ */
+export const handleBrowserRenderingLaunchRequest = <T>(server: BrowserLaunchServer, handle: () => T): T => {
   let settle!: () => void;
   const request = new Promise<void>((resolve) => {
-    settle = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      response.off("close", settle);
-      response.off("finish", settle);
-      const index = pendingBrowserLaunchRequestSettlers.indexOf(settle);
-      if (index >= 0) {
-        pendingBrowserLaunchRequestSettlers.splice(index, 1);
-      }
-      resolve();
-    };
-
-    pendingBrowserLaunchRequestSettlers.push(settle);
-    response.once("close", settle);
-    response.once("finish", settle);
+    settle = resolve;
   });
-  // /browser/launch may wait a long time for Chrome to print DevTools output.
-  // For close safety we only need to know that the launch reached child spawn;
-  // trackBrowserLaunch() then waits for DevTools, exit, error, or its timeout.
-  const timeout = setTimeout(settle, 10_000);
-  timeout.unref?.();
-
   pendingBrowserLaunchRequests.add(request);
-  request.finally(() => pendingBrowserLaunchRequests.delete(request)).catch(() => {});
+  server.requests.add(request);
+  request.finally(() => {
+    pendingBrowserLaunchRequests.delete(request);
+    server.requests.delete(request);
+  });
+  try {
+    const handled = browserLaunchRequestScope.run({ server, settle }, handle);
+    Promise.resolve(handled).then(settle, settle);
+    return handled;
+  } catch (error) {
+    settle();
+    throw error;
+  }
+};
+
+const hasPendingBrowserLaunches = (server: BrowserLaunchServer) => server.requests.size > 0 || server.launches.size > 0;
+
+/**
+ * Settles once a loopback server's launches no longer need its Miniflare's temporary directory: each
+ * request has settled and each Chrome it spawned has printed its DevTools endpoint or exited. Miniflare
+ * removes the directory once its loopback server has closed, so a launch whose request reached the
+ * server before it closed can't lose its profile directory.
+ */
+export const settleBrowserLaunchServer = async (server: BrowserLaunchServer) => {
+  while (hasPendingBrowserLaunches(server)) {
+    await Promise.allSettled([...server.requests, ...server.launches]);
+  }
+};
+
+/** Calls `callback` once `server`'s launches have settled: at once, in the same turn, when none are pending. */
+export const afterBrowserLaunchServerSettles = (server: BrowserLaunchServer, callback: () => void) => {
+  if (!hasPendingBrowserLaunches(server)) {
+    callback();
+    return;
+  }
+  void settleBrowserLaunchServer(server).then(callback);
 };
 
 export const trackBrowserLaunch = (
@@ -60,7 +83,8 @@ export const trackBrowserLaunch = (
   startupTimeoutMs = browserLaunchStartupTimeoutMs,
 ) => {
   observedBrowserRenderingLaunchCount += 1;
-  settleOneBrowserLaunchRequest();
+  const request = browserLaunchRequestScope.getStore();
+  request?.settle();
 
   let settled = false;
   let bufferedStderr = "";
@@ -73,6 +97,7 @@ export const trackBrowserLaunch = (
     if (settled) return;
     settled = true;
     pendingBrowserLaunches.delete(launch);
+    request?.server.launches.delete(launch);
     resolveLaunch();
   };
 
@@ -104,6 +129,7 @@ export const trackBrowserLaunch = (
   child.once("error", settleWithCleanup);
 
   pendingBrowserLaunches.add(launch);
+  request?.server.launches.add(launch);
 };
 
 export const drainBrowserRenderingLaunches = async () => {

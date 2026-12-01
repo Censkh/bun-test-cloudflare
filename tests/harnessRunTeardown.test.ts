@@ -4,22 +4,17 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { drainHarnessRun } from "../src/HarnessRunTeardown";
 import {
+  createBrowserLaunchServer,
   drainBrowserRenderingLaunches,
+  handleBrowserRenderingLaunchRequest,
   isBrowserRenderingLaunch,
   trackBrowserLaunch,
-  trackBrowserRenderingLaunchRequest,
 } from "../src/patches/BrowserRenderingPatch";
 
 const operationTracker = {
   drain: async () => {},
   track: <T>(promise: Promise<T>) => promise,
 };
-
-class FakeResponse extends EventEmitter {
-  off(eventName: string, listener: (...args: any[]) => void) {
-    return super.off(eventName, listener);
-  }
-}
 
 test("browser launch detection ignores non-string spawn arguments", () => {
   expect(isBrowserRenderingLaunch("chrome", [{ detached: true }, "--user-data-dir=/tmp/profile"])).toBe(false);
@@ -29,8 +24,11 @@ test("browser launch detection ignores non-string spawn arguments", () => {
 });
 
 test("non-browser harness cleanup does not wait on unrelated browser launches", async () => {
-  const response = new FakeResponse();
-  trackBrowserRenderingLaunchRequest(response as any);
+  let finishLaunch!: () => void;
+  handleBrowserRenderingLaunchRequest(
+    createBrowserLaunchServer(),
+    () => new Promise<void>((resolve) => (finishLaunch = resolve)),
+  );
 
   const result = await Promise.race([
     drainHarnessRun({
@@ -43,7 +41,7 @@ test("non-browser harness cleanup does not wait on unrelated browser launches", 
 
   expect(result).toBe("drained");
 
-  response.emit("finish");
+  finishLaunch();
   await drainBrowserRenderingLaunches();
 });
 
