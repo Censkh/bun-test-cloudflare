@@ -6,6 +6,7 @@ import { semver } from "bun";
 import {
   canUseFencedWorkerSlots,
   cleanupFencedWorkerSlots,
+  collectWorkerModules,
   createFencedWorkerSlots,
   isSupportedSlotBinding,
   wranglerKeepsSecondaryRateLimits,
@@ -15,6 +16,30 @@ const installedWranglerKeepsSecondaryRateLimits = semver.satisfies(
   (require("wrangler/package.json") as { version: string }).version,
   ">=4.108.0",
 );
+
+test("a fenced Worker's modules leave out the build's copy of its main module", () => {
+  const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "btcf-main-copy-"));
+  try {
+    fs.writeFileSync(path.join(outdir, "entry.js"), "export default {};\n");
+    fs.writeFileSync(path.join(outdir, "worker.js"), "export default {};\n");
+    fs.writeFileSync(path.join(outdir, "chunk.js"), "export const chunk = 1;\n");
+    fs.writeFileSync(path.join(outdir, "font.ttf"), "font");
+
+    const modules = collectWorkerModules(
+      outdir,
+      [{ type: "Data", globs: ["**/*.ttf"] }],
+      path.join(outdir, "worker.js"),
+    );
+
+    expect(modules.map((module) => `${module.kind}:${module.relPath}`).toSorted()).toEqual([
+      "data:font.ttf",
+      "js:chunk.js",
+      "js:worker.js",
+    ]);
+  } finally {
+    fs.rmSync(outdir, { force: true, recursive: true });
+  }
+});
 
 const workerInput = (config: Record<string, unknown>) => ({ input: { config } as any, name: "worker" });
 

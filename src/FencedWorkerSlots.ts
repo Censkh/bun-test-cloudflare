@@ -211,9 +211,17 @@ const classifyModuleKind = (
   return undefined;
 };
 
-const collectWorkerModules = (
+/** Whether `candidate` holds the same bytes as `main`: the harness keeps the dry run's own entry beside its copy. */
+const isCopyOfMain = (candidate: string, main: string) =>
+  candidate !== main &&
+  existsSync(main) &&
+  statSync(candidate).size === statSync(main).size &&
+  readFileSync(candidate).equals(readFileSync(main));
+
+export const collectWorkerModules = (
   baseDir: string,
   rules: Array<{ type?: string; globs?: string[] }> | undefined,
+  main: string,
 ): CollectedModule[] => {
   const collected: CollectedModule[] = [];
   const walk = (currentDir: string) => {
@@ -226,6 +234,8 @@ const collectWorkerModules = (
         continue;
       }
       const kind = classifyModuleKind(relPath, rules);
+      // A second copy of the main module is never imported, and loading it would count its size twice.
+      if (kind === "js" && isCopyOfMain(fullPath, main)) continue;
       if (kind) collected.push({ kind, relPath, sourcePath: fullPath });
     }
   };
@@ -1034,7 +1044,7 @@ export const createFencedWorkerSlots = (
     workerSpecs.push(spec);
 
     // Link built worker modules into cleanupDir/assets/w{i}/ with .btcf-text / .btcf-bin suffixes
-    const collected = collectWorkerModules(baseDir, config.rules);
+    const collected = collectWorkerModules(baseDir, config.rules, path.resolve(config.main));
     const linkedModules: Array<{ kind: CollectedModule["kind"]; relPath: string; importPath: string }> = [];
     for (const mod of collected) {
       const isBinary = mod.kind === "wasm" || mod.kind === "data";

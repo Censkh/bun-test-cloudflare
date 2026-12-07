@@ -517,11 +517,16 @@ export const restoreWorkerBuild = (plan: WorkerBuildPlan): WorkerBuildResult | u
 /** A dry run's output in `plan.outdir` made ready to serve: its main module named, its additional modules beside it. */
 const finishWorkerBuild = (plan: WorkerBuildPlan): WorkerBuildResult => {
   const builtMain = normalizeBuiltMain(plan.outdir, findBuiltMain(plan.outdir, plan.config.main));
-  copyAdditionalModules({
-    outdir: plan.outdir,
-    rules: plan.config.rules,
-    sourceRoots: plan.additionalModuleSourceRoots,
-  });
+  // A bundled Worker's dry run already emits every module it imports. Only a Worker that loads modules from its
+  // source tree at run time (`no_bundle`, or `find_additional_modules`, which the dry run turns off) needs the
+  // matching files copied: copying them for a bundled Worker would add every match in the project, unused.
+  if (plan.config.no_bundle || plan.config.find_additional_modules) {
+    copyAdditionalModules({
+      outdir: plan.outdir,
+      rules: plan.config.rules,
+      sourceRoots: plan.additionalModuleSourceRoots,
+    });
+  }
   writeBuildStatus(plan.statusPath, { buildKey: plan.buildKey, builtMain, state: "success" });
   return { built: true, builtMain };
 };

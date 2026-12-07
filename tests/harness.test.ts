@@ -512,6 +512,31 @@ test("copies explicit additional modules without recursively copying harness bui
   });
 });
 
+test("a bundled Worker's build gets no copies of files its rules match elsewhere in the project", async () => {
+  const moduleRoot = path.join(testRoot, "bundled-no-additional-modules");
+  mkdirSync(path.join(moduleRoot, "fonts"), { recursive: true });
+  writeFileSync(path.join(moduleRoot, "package.json"), JSON.stringify({ private: true, workspaces: [] }));
+  writeFileSync(path.join(moduleRoot, "fonts/Unused.ttf"), "font another Worker uses");
+
+  const harness = createCloudflareHarness({
+    root: moduleRoot,
+    workers: {
+      BACKEND: {
+        config: {
+          compatibility_date: "2025-08-15",
+          main: "src/backend.ts",
+          name: "bundled-backend",
+          rules: [{ type: "Data", globs: ["**/*.ttf"] }],
+        },
+      },
+    },
+  });
+
+  await harness.run(() => {});
+
+  expect(existsSync(path.join(builtWorkerOutdir(), "fonts/Unused.ttf"))).toBe(false);
+});
+
 test("inline prebuilt workers copy split modules relative to their entry point", async () => {
   const root = path.join(testRoot, "inline-prebuilt-caller");
   const buildRoot = path.join(testRoot, "inline-prebuilt-output");
