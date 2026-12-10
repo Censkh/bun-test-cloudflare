@@ -72,6 +72,8 @@ export const COMPATABILITY_PATCHES = {
   // Miniflare's proxy server drops the method stubs it fetches to tell a method from a property
   // (MiniflareSourcePatch.ts).
   "miniflare-proxy-property-stub-disposal": { id: "miniflare-proxy-property-stub-disposal", disabledFromVersion: null },
+  // Miniflare opens a connection to the runtime for every concurrent call (MiniflareSourcePatch.ts).
+  "miniflare-runtime-connection-limit": { id: "miniflare-runtime-connection-limit", disabledFromVersion: null },
   "cloudflare-workers": { id: "cloudflare-workers", disabledFromVersion: null },
   "cloudflare-workers-durable-object": { id: "cloudflare-workers-durable-object", disabledFromVersion: null },
   "cloudflare-workers-worker-entrypoint": { id: "cloudflare-workers-worker-entrypoint", disabledFromVersion: null },

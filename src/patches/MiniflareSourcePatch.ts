@@ -171,6 +171,27 @@ export const loopbackBodyCancellation: MiniflareSourceTransform = {
   ],
 };
 
+/** The most connections the test process opens to a runtime at once. */
+export const RUNTIME_CONNECTION_LIMIT = 32;
+
+/**
+ * Miniflare's pool of connections to a runtime has no limit, so each concurrent call opens a
+ * connection of its own. Hundreds of calls at once (a test's `Promise.all` over Durable Object
+ * stubs) overflow workerd's listen backlog: macOS resets the connections that don't fit, and with
+ * undici's timeouts off the calls already accepted on a busy machine could wait forever. Calls past
+ * the limit now queue in the pool and reuse its connections.
+ */
+export const runtimeConnectionLimit: MiniflareSourceTransform = {
+  marker: "this.#runtimeDispatcher = new",
+  name: "the runtime dispatcher's connection limit",
+  replacements: [
+    {
+      pattern: /(this\.#runtimeDispatcher = new [\w$.]+\.Pool\(this\.#runtimeEntryURL, \{)/g,
+      replace: (match) => `${match}\n        connections: ${RUNTIME_CONNECTION_LIMIT},`,
+    },
+  ],
+};
+
 /** Where Miniflare's bundle hands its core entry Worker's source for the harness to transform. */
 const ENTRY_WORKER_HOOK = "bun-test-cloudflare.miniflareEntryWorker";
 
@@ -257,6 +278,7 @@ export const installMiniflareSourcePatch = (enabled: {
   stoppableSocketTracking: boolean;
   loopbackBodyCancellation: boolean;
   proxyPropertyStubDisposal: boolean;
+  runtimeConnectionLimit: boolean;
 }) => {
   const entryWorkerTransforms = enabled.proxyPropertyStubDisposal ? [proxyPropertyStubDisposal] : [];
   const transforms = [
@@ -264,6 +286,7 @@ export const installMiniflareSourcePatch = (enabled: {
     ...(enabled.proxyCallRetention ? [proxyCallRetention] : []),
     ...(enabled.stoppableSocketTracking ? [stoppableSocketTracking] : []),
     ...(enabled.loopbackBodyCancellation ? [loopbackBodyCancellation] : []),
+    ...(enabled.runtimeConnectionLimit ? [runtimeConnectionLimit] : []),
     ...(entryWorkerTransforms.length > 0 ? [entryWorkerHook] : []),
   ];
   if (transforms.length === 0) return;

@@ -15,6 +15,7 @@ installMiniflareSourcePatch({
   stoppableSocketTracking: false,
   loopbackBodyCancellation: false,
   proxyPropertyStubDisposal: false,
+  runtimeConnectionLimit: false,
 });
 
 // Shaped like a harness generation: several slots, each a large bundle followed by small modules and bindings.

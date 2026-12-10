@@ -58,6 +58,7 @@ installMiniflareSourcePatch({
   stoppableSocketTracking: shouldInstallCompatibilityPatch("miniflare-stoppable-socket-tracking"),
   loopbackBodyCancellation: shouldInstallCompatibilityPatch("miniflare-loopback-body-cancellation"),
   proxyPropertyStubDisposal: shouldInstallCompatibilityPatch("miniflare-proxy-property-stub-disposal"),
+  runtimeConnectionLimit: shouldInstallCompatibilityPatch("miniflare-runtime-connection-limit"),
 });
 if (shouldInstallCompatibilityPatch("miniflare-web-globals")) {
   installMiniflareWebGlobalsPatch();

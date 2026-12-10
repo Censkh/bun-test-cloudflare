@@ -9,6 +9,8 @@ import {
   loopbackBodyCancellation,
   proxyCallRetention,
   proxyPropertyStubDisposal,
+  RUNTIME_CONNECTION_LIMIT,
+  runtimeConnectionLimit,
   stoppableSocketTracking,
 } from "../src/patches/MiniflareSourcePatch";
 
@@ -41,6 +43,7 @@ test("the Miniflare source transforms fit the installed Miniflare", () => {
     proxyCallRetention,
     stoppableSocketTracking,
     loopbackBodyCancellation,
+    runtimeConnectionLimit,
     entryWorkerHook,
   ]);
 
@@ -48,6 +51,7 @@ test("the Miniflare source transforms fit the installed Miniflare", () => {
   expect(applied).toContain(proxyCallRetention.name);
   expect(applied).toContain(stoppableSocketTracking.name);
   expect(applied).toContain(loopbackBodyCancellation.name);
+  expect(applied).toContain(runtimeConnectionLimit.name);
   expect(applied).toContain(entryWorkerHook.name);
   expect(applyMiniflareSourceTransforms(installedEntryWorkerSource(), [proxyPropertyStubDisposal])).toMatchObject({
     applied: [proxyPropertyStubDisposal.name],
@@ -137,6 +141,15 @@ test("a Miniflare whose code no longer fits a transform runs without it, unchang
   expect(result.unmatched).toEqual([capnpArenaGrowth.name]);
   expect(result.applied).toEqual([]);
   expect(result.source).toBe(source);
+});
+
+test("the installed Miniflare's pool of connections to a runtime opens a limited number of them", () => {
+  const { source } = applyMiniflareSourceTransforms(installedMiniflareSource(), [runtimeConnectionLimit]);
+  const options = /this\.#runtimeDispatcher = new [\w$.]+\.Pool\(this\.#runtimeEntryURL, (\{[\s\S]*?\n {6}\})\);/.exec(
+    source,
+  )?.[1];
+
+  expect(new Function(`return ${options};`)()).toMatchObject({ connections: RUNTIME_CONNECTION_LIMIT });
 });
 
 test("a Miniflare without the code a transform targets runs without it, unreported", () => {
