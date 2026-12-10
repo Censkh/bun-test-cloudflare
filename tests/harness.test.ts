@@ -40,6 +40,9 @@ let timedOutWranglerExitCode: null | 0 = null;
 const testRoot = await mkdtemp(path.join(os.tmpdir(), "bun-test-cloudflare-harness-"));
 const originalSpawn = Bun.spawn;
 const originalSpawnSync = Bun.spawnSync;
+// Bun keeps a module mock for the test files that run after this one in the same process, so this file
+// puts the real Wrangler back when it finishes.
+const realWrangler = { ...(await import("wrangler")) };
 
 const convertMockBindings = (config: Record<string, any>) => {
   if (config.__slotEligible) {
@@ -230,6 +233,7 @@ Bun.spawn = ((...args: Parameters<typeof Bun.spawn>) => {
 afterAll(() => {
   Bun.spawn = originalSpawn;
   Bun.spawnSync = originalSpawnSync;
+  mock.module("wrangler", () => realWrangler);
 });
 
 const { createCloudflareHarness, getCloudflareHarnessRunContext, typeToken } = await import("bun-test-cloudflare");
