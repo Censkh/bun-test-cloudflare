@@ -1122,6 +1122,7 @@ export default class ModuleStore extends WorkerEntrypoint {
       name,
       kind: kindOf(module),
       size: sizeOf(contentOf(module)),
+      text: typeof contentOf(module) === "string",
     }));
   }
 
@@ -1174,14 +1175,17 @@ const R2_BINDINGS = ${JSON.stringify(r2Bindings)};
 const DO_BINDINGS = ${JSON.stringify(doBindings)};
 const WORKFLOW_BINDINGS = ${JSON.stringify(Array.from(workflowByName.values()).map((entry) => entry.sup))};
 
-// A Worker's modules, read from the runtime's module store piece by piece (at most 16 MiB each).
+// A Worker's modules, read from the runtime's module store piece by piece, each at most 16 MiB as
+// an RPC value: a piece of a string holds half as many characters, since a string with any
+// character beyond Latin-1 travels as UTF-16, two bytes a character.
 const MODULE_PIECE = 16 * 1024 * 1024;
 const readModules = async (store, workerName) => {
   const modules = {};
-  for (const { name, kind, size } of await store.describe(workerName)) {
+  for (const { name, kind, size, text } of await store.describe(workerName)) {
     const pieces = [];
-    for (let start = 0; start < Math.max(size, 1); start += MODULE_PIECE)
-      pieces.push(await store.piece(workerName, name, start, Math.min(size, start + MODULE_PIECE)));
+    const step = text ? MODULE_PIECE / 2 : MODULE_PIECE;
+    for (let start = 0; start < Math.max(size, 1); start += step)
+      pieces.push(await store.piece(workerName, name, start, Math.min(size, start + step)));
     let content;
     if (typeof pieces[0] === "string") content = pieces.join("");
     else {
