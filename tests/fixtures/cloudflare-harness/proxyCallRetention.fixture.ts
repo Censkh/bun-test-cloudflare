@@ -1,58 +1,71 @@
-import { expect, test } from "bun:test";
-import { harness } from "./workerHarness";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createRequire } from "node:module";
 
-type CounterEnv = {
-  COUNTER: {
-    get(id: unknown): { increment(): Promise<number> };
-    idFromName(name: string): unknown;
-  };
-};
+type Counter = { increment(delayMs: number): Promise<string> };
+type CounterEnv = { COUNTER: { get(id: unknown): Counter; idFromName(name: string): unknown } };
 
-const collectConstantly = () => {
-  const timer = setInterval(() => Bun.gc(true), 5);
-  return () => clearInterval(timer);
-};
+// Wrangler's Miniflare, as the setup preload patched it. A harness's env wraps these proxies in its
+// own, so only Miniflare's bindings show whether the proxies themselves are kept.
+const { convertV4MiniflareOptions, Miniflare } = createRequire(require.resolve("wrangler"))("miniflare");
+let miniflare: { dispose(): Promise<void>; getBindings(): Promise<CounterEnv> } | undefined;
+let env: CounterEnv;
 
-test("a Durable Object stub nothing else holds still reaches its object", async () => {
-  await harness.run(async (workers) => {
-    const env = await workers.BACKEND.getEnv<CounterEnv>();
-    const stopCollecting = collectConstantly();
-    const errors: string[] = [];
-    try {
-      for (let round = 0; round < 3; round++) {
-        await Promise.all(
-          Array.from({ length: 600 }, (_, index) =>
-            env.COUNTER.get(env.COUNTER.idFromName(`counter-${index % 7}`))
-              .increment()
-              .catch((error: unknown) => errors.push(String(error))),
-          ),
-        );
+beforeAll(async () => {
+  const options = {
+    compatibilityDate: "2025-08-15",
+    durableObjects: { COUNTER: { className: "Counter", useSQLite: true } },
+    modules: true,
+    script: `
+      import { DurableObject } from "cloudflare:workers";
+      export class Counter extends DurableObject {
+        async increment(delayMs) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          return "incremented";
+        }
       }
-    } finally {
-      stopCollecting();
-    }
+      export default { fetch: () => new Response("ok") };
+    `,
+  };
+  // Miniflare 5 has a new options shape, and converts the one Miniflare 4 takes.
+  const instance = new Miniflare(convertV4MiniflareOptions?.(options) ?? options);
+  miniflare = instance;
+  env = await instance.getBindings();
+}, 30_000);
 
-    // This many calls at once can also overload the connection, which isn't what this tests.
-    expect(errors.filter((error) => error.includes("AssertionError"))).toEqual([]);
+afterAll(() => miniflare?.dispose());
+
+/** Calls COUNT stubs that only the returned WeakRefs refer to afterwards. */
+const COUNT = 50;
+const callStubs = (delayMs: number) => {
+  const stubs: Array<WeakRef<object>> = [];
+  const calls = Array.from({ length: COUNT }, (_, index) => {
+    const stub = env.COUNTER.get(env.COUNTER.idFromName(`counter-${index}`));
+    stubs.push(new WeakRef(stub));
+    return stub.increment(delayMs);
   });
-}, 120_000);
+  const alive = () => stubs.filter((stub) => stub.deref()).length;
+  return { alive, calls };
+};
+
+// Miniflare frees a collected stub's object, and a call still on its way to that object then fails.
+test("a Durable Object stub nothing else holds is kept until its call settles", async () => {
+  const { alive, calls } = callStubs(1_000);
+  let settled = 0;
+  for (const call of calls) call.then(() => settled++);
+  await Bun.sleep(200);
+  Bun.gc(true);
+
+  expect(alive()).toBe(COUNT);
+  expect(settled).toBe(0);
+  expect(await Promise.all(calls)).toEqual(Array(COUNT).fill("incremented"));
+}, 30_000);
 
 test("a stub whose call has settled can be collected", async () => {
-  await harness.run(async (workers) => {
-    const env = await workers.BACKEND.getEnv<CounterEnv>();
-    const stubs: Array<WeakRef<object>> = [];
+  const { alive, calls } = callStubs(0);
+  await Promise.all(calls);
+  await Bun.sleep(0);
+  Bun.gc(true);
 
-    await (async () => {
-      for (let index = 0; index < 50; index++) {
-        const stub = env.COUNTER.get(env.COUNTER.idFromName("collected"));
-        stubs.push(new WeakRef(stub));
-        await stub.increment();
-      }
-    })();
-    await Bun.sleep(0);
-    Bun.gc(true);
-
-    // The collector scans the stack conservatively, so a few may survive this collection.
-    expect(stubs.filter((stub) => stub.deref()).length).toBeLessThan(10);
-  });
-}, 60_000);
+  // The collector scans the stack conservatively, so a few may survive this collection.
+  expect(alive()).toBeLessThan(10);
+}, 30_000);

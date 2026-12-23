@@ -179,7 +179,8 @@ export const installWranglerEsbuildPatch = (options: EsbuildPatchOptions) => {
 
   const esbuild = requireFromWrangler("esbuild") as EsbuildModule;
   const patchedEsbuild = createPatchedEsbuild(esbuild, options);
-  mock.module("esbuild", () => patchedEsbuild);
+  // By path, because Wrangler can have its own copy of esbuild, which the bare name doesn't reach.
+  mock.module(requireFromWrangler.resolve("esbuild"), () => patchedEsbuild);
   globalThis.__bunTestCloudflareGuessWorkerFormatPatched = true;
 };
 
