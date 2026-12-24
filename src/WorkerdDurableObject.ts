@@ -1,9 +1,7 @@
 export const runObjectName = (runId: string, name: string) => JSON.stringify([runId, name]);
 
 export type RunDurableObjectTarget =
-  | { kind: "named"; name: string }
-  | { kind: "unique"; token: string }
-  | { kind: "hex"; hex: string };
+  { kind: "named"; name: string } | { kind: "unique"; token: string } | { kind: "hex"; hex: string };
 
 export type RunDurableObjectOperation =
   | { method: "fetch"; target: RunDurableObjectTarget; request: Request }

@@ -5,9 +5,7 @@ type StatementCall =
   | { method: "raw"; statement: EncodedStatement; columnNames: boolean };
 
 export type RunD1Operation =
-  | StatementCall
-  | { method: "batch"; statements: EncodedStatement[] }
-  | { method: "exec"; sql: string };
+  StatementCall | { method: "batch"; statements: EncodedStatement[] } | { method: "exec"; sql: string };
 
 export type RunD1Binding = Pick<D1Database, "prepare" | "batch" | "exec">;
 
