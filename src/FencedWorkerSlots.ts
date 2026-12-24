@@ -4,14 +4,12 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { semver } from "bun";
 import type { TestHarnessOptions } from "wrangler";
@@ -25,6 +23,7 @@ import {
   type FencedBindingDescriptor,
   type FencedWorkerSpec,
 } from "./FencedEnvBridge";
+import { makeTempDirectory } from "./WorkerdReaper";
 
 const slotCompatibilityDate = "2026-06-30";
 
@@ -884,7 +883,7 @@ export const createFencedWorkerSlots = (
 ): FencedWorkerSlots => {
   const d1ResetMode = options.d1ResetMode ?? "drop";
   const secret = crypto.randomUUID();
-  const cleanupDir = mkdtempSync(path.join(os.tmpdir(), "bun-test-cloudflare-fenced-"));
+  const cleanupDir = makeTempDirectory("fenced");
   process.once("exit", () => {
     try {
       rmSync(cleanupDir, { force: true, recursive: true });

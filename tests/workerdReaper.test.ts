@@ -33,32 +33,41 @@ const stopsWithin = async (pid: number, ms: number) => {
   return !isRunning(pid);
 };
 
+const removedWithin = async (directory: string, ms: number) => {
+  const deadline = Date.now() + ms;
+  while (existsSync(directory) && Date.now() < deadline) await Bun.sleep(100);
+  return !existsSync(directory);
+};
+
 /** Runs a process that lists a stand-in workerd with the reaper and then dies without stopping it. */
 const ownerDies = (mode = "") => {
   const result = Bun.spawnSync(["bun", path.join(import.meta.dir, "fixtures/reaperOwner.ts"), workerd, mode]);
-  const pids = JSON.parse(result.stdout.toString()) as { workerd: number; watchdog: number };
+  const pids = JSON.parse(result.stdout.toString()) as { workerd: number; watchdog: number; directory: string };
   started.push(pids.workerd, pids.watchdog);
   return pids;
 };
 
 test.skipIf(process.platform === "win32")(
-  "a workerd its process left running is stopped once the process has gone",
+  "a workerd its process left running is stopped, and its temporary directory removed, once the process has gone",
   async () => {
-    const { workerd: pid } = ownerDies();
+    const { workerd: pid, directory: left } = ownerDies();
     expect(await stopsWithin(pid, 10_000)).toBe(true);
+    expect(await removedWithin(left, 10_000)).toBe(true);
   },
   30_000,
 );
 
 test.skipIf(process.platform === "win32")(
-  "when the watchdog was killed too, the next process's watchdog stops what was left",
+  "when the watchdog was killed too, the next process's watchdog clears what was left",
   async () => {
-    const { workerd: pid, watchdog } = ownerDies("kill-watchdog");
+    const { workerd: pid, watchdog, directory: left } = ownerDies("kill-watchdog");
     expect(await stopsWithin(watchdog, 2_000)).toBe(true);
     expect(await stopsWithin(pid, 2_000)).toBe(false);
+    expect(existsSync(left)).toBe(true);
     // Another process listing a runtime starts its watchdog, which sweeps first.
     ownerDies();
     expect(await stopsWithin(pid, 10_000)).toBe(true);
+    expect(await removedWithin(left, 10_000)).toBe(true);
   },
   30_000,
 );
@@ -79,6 +88,21 @@ test.skipIf(process.platform === "win32")(
     // Still running: a killed child of this process would stay a zombie that `kill -0` still finds.
     await Bun.sleep(500);
     expect({ exitCode: other.exitCode, signalCode: other.signalCode }).toEqual({ exitCode: null, signalCode: null });
+  },
+  30_000,
+);
+
+test.skipIf(process.platform === "win32")(
+  "a listed name that isn't a temporary directory of the harness's or Miniflare's is left alone",
+  async () => {
+    const gone = Bun.spawnSync(["/usr/bin/true"]).pid;
+    const kept = path.join(directory, "bun-test-cloudflare-kept");
+    mkdirSync(kept);
+    const listing = path.join(os.tmpdir(), "bun-test-cloudflare-reaper", `${gone}.directories-foreign`);
+    writeFileSync(listing, `${path.basename(directory)}\n${path.relative(os.tmpdir(), kept)}\n`);
+    ownerDies();
+    expect(existsSync(listing)).toBe(false);
+    expect(existsSync(kept)).toBe(true);
   },
   30_000,
 );

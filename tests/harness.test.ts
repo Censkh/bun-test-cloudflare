@@ -1,5 +1,5 @@
 import { afterAll, expect, mock, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -231,6 +231,7 @@ Bun.spawn = ((...args: Parameters<typeof Bun.spawn>) => {
 }) as typeof Bun.spawn;
 
 afterAll(() => {
+  rmSync(testRoot, { force: true, recursive: true });
   Bun.spawn = originalSpawn;
   Bun.spawnSync = originalSpawnSync;
   mock.module("wrangler", () => realWrangler);

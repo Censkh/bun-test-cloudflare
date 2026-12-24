@@ -1,7 +1,6 @@
 import { onTestFinished } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { TestHarness, TestHarnessOptions } from "wrangler";
 import { createTestHarness } from "wrangler";
@@ -20,6 +19,7 @@ import { getObservedBrowserRenderingLaunchCount } from "./patches/BrowserRenderi
 import { installWorkerdChildProcessPatch } from "./patches/WorkerdChildProcessPatch";
 import { RunFence } from "./RunFence";
 import type { RunVariant } from "./ServerOrchestrator";
+import { makeTempDirectory } from "./WorkerdReaper";
 import {
   createRuntimeCrashMonitor,
   runWithWorkerdProcessOwner,
@@ -227,7 +227,7 @@ export class HarnessRun<TWorkers extends Record<string, CloudflareWorkerConfig>>
   readonly #server: TestHarness;
   readonly #logStream: ReturnType<typeof streamServerLogs>;
   readonly #runtime = createRuntimeCrashMonitor();
-  readonly #storageRoot = mkdtempSync(path.join(os.tmpdir(), "bun-test-cloudflare-"));
+  readonly #storageRoot = makeTempDirectory();
   #activeWorkerSlot = 0;
   #fence = new RunFence();
   #fencedRunCounter = 0;

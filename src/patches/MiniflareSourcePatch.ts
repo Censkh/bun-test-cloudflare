@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import Module from "node:module";
 import path from "node:path";
+import { removeWithThisProcess } from "../WorkerdReaper";
 
 type CompilableModule = Module & {
   _compile(source: string, filename: string): void;
@@ -213,6 +214,26 @@ export const entryWorkerHook: MiniflareSourceTransform = {
   ],
 };
 
+/** Where Miniflare's bundle hands the harness the temporary directory a runtime will use. */
+const TEMP_DIRECTORY_HOOK = "bun-test-cloudflare.miniflareTempDirectory";
+
+/**
+ * Miniflare removes a runtime's temporary directory when it is disposed or its process exits, but Bun
+ * ends a `--parallel` test worker without running exit hooks. This lists the directory with the
+ * harness's watchdog, which removes it once the process has gone (WorkerdReaper.ts).
+ */
+export const tempDirectoryHook: MiniflareSourceTransform = {
+  marker: "this.#tmpPath = ",
+  name: "a runtime's temporary directory",
+  replacements: [
+    {
+      pattern: /(this\.#tmpPath = [\w$.]+\.join\(\s*[\w$.]+\.tmpdir\(\),\s*`miniflare-\$\{[^}]+\}`\s*\);)/g,
+      replace: (match) =>
+        `${match}\n    globalThis[Symbol.for(${JSON.stringify(TEMP_DIRECTORY_HOOK)})]?.(this.#tmpPath);`,
+    },
+  ],
+};
+
 /**
  * To tell whether a binding's property is a method, the platform proxy's server awaits it on a
  * Durable Object or service stub, which fetches the method itself as an RPC stub, then answers
@@ -305,6 +326,7 @@ export const installMiniflareSourcePatch = (enabled: {
   loopbackBodyCancellation: boolean;
   proxyPropertyStubDisposal: boolean;
   runtimeConnectionLimit: boolean;
+  tempDirectoryRemoval: boolean;
 }) => {
   const entryWorkerTransforms = enabled.proxyPropertyStubDisposal ? proxyStubDisposalTransforms : [];
   const transforms = [
@@ -313,9 +335,13 @@ export const installMiniflareSourcePatch = (enabled: {
     ...(enabled.stoppableSocketTracking ? [stoppableSocketTracking] : []),
     ...(enabled.loopbackBodyCancellation ? [loopbackBodyCancellation] : []),
     ...(enabled.runtimeConnectionLimit ? [runtimeConnectionLimit] : []),
+    ...(enabled.tempDirectoryRemoval ? [tempDirectoryHook] : []),
     ...(entryWorkerTransforms.length > 0 ? [entryWorkerHook] : []),
   ];
   if (transforms.length === 0) return;
+  if (enabled.tempDirectoryRemoval) {
+    (globalThis as Record<symbol, unknown>)[Symbol.for(TEMP_DIRECTORY_HOOK)] = removeWithThisProcess;
+  }
   if (entryWorkerTransforms.length > 0) {
     let warned = false;
     (globalThis as Record<symbol, unknown>)[Symbol.for(ENTRY_WORKER_HOOK)] = (source: string) => {

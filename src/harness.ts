@@ -5,7 +5,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -14,7 +13,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { semver } from "bun";
@@ -49,6 +47,7 @@ import { SharedBrokerServerOrchestrator, shouldUseSharedSlotBroker } from "./Sha
 import { isInTest, onCreatingScopeEnd } from "./TestScope";
 import { getWorkerBuildCacheDir, restoreCachedBuild, storeBuild } from "./WorkerBuildCache";
 import { getWorkerBuildOutdir, isErrnoException, isProcessAlive, removeFinishedRunBuilds } from "./WorkerBuildOutput";
+import { makeTempDirectory } from "./WorkerdReaper";
 import { installWranglerPatches } from "./wranglerPatches";
 
 type WorkerInput = TestHarnessOptions["workers"][number];
@@ -777,7 +776,7 @@ const buildWorkers = (plans: WorkerBuildPlan[]): WorkerBuildResult[] => {
   if (restored.every((result) => result !== undefined)) {
     return restored as WorkerBuildResult[];
   }
-  const directory = mkdtempSync(path.join(os.tmpdir(), "bun-test-cloudflare-builds-"));
+  const directory = makeTempDirectory("builds");
   try {
     const inputPath = path.join(directory, "plans.json");
     const outputPath = path.join(directory, "results.json");

@@ -14,6 +14,7 @@ import {
   RUNTIME_CONNECTION_LIMIT,
   runtimeConnectionLimit,
   stoppableSocketTracking,
+  tempDirectoryHook,
 } from "../src/patches/MiniflareSourcePatch";
 
 const installedMiniflarePath = () =>
@@ -47,6 +48,7 @@ test("the Miniflare source transforms fit the installed Miniflare", () => {
     loopbackBodyCancellation,
     runtimeConnectionLimit,
     entryWorkerHook,
+    tempDirectoryHook,
   ]);
 
   expect(unmatched).toEqual([]);
@@ -55,6 +57,7 @@ test("the Miniflare source transforms fit the installed Miniflare", () => {
   expect(applied).toContain(loopbackBodyCancellation.name);
   expect(applied).toContain(runtimeConnectionLimit.name);
   expect(applied).toContain(entryWorkerHook.name);
+  expect(applied).toContain(tempDirectoryHook.name);
   const entryWorker = applyMiniflareSourceTransforms(installedEntryWorkerSource(), proxyStubDisposalTransforms);
   expect(entryWorker.unmatched).toEqual([]);
   expect([[proxyPropertyStubDisposal.name], [proxyFreedStubDisposal.name]]).toContainEqual(entryWorker.applied);

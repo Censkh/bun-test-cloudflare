@@ -184,7 +184,7 @@ bun test --parallel --no-isolate
 
 `--no-isolate` keeps Bun's own state across files too: a file's `mock.module()`, `spyOn()`, globals and `process.env` changes are visible to the files after it in that worker. Use it for suites whose files undo what they change.
 
-Bun ends a `--parallel` worker without running its exit hooks once its last file is done, and an interrupted run is killed, so every workerd a test process starts is also listed for a detached watchdog. When the process has gone, the watchdog stops any of its workerd processes still running.
+Bun ends a `--parallel` worker without running its exit hooks once its last file is done, and an interrupted run is killed, so every workerd a test process starts, and every temporary directory the harness and Miniflare make, is also listed for a detached watchdog. When the process has gone, the watchdog stops any of its workerd processes still running and removes the directories. If the watchdog was killed too, the next run clears what was left.
 
 ## Serve A Worker Over HTTP
 

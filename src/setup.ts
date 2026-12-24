@@ -61,6 +61,7 @@ installMiniflareSourcePatch({
   loopbackBodyCancellation: shouldInstallCompatibilityPatch("miniflare-loopback-body-cancellation"),
   proxyPropertyStubDisposal: shouldInstallCompatibilityPatch("miniflare-proxy-property-stub-disposal"),
   runtimeConnectionLimit: shouldInstallCompatibilityPatch("miniflare-runtime-connection-limit"),
+  tempDirectoryRemoval: shouldInstallCompatibilityPatch("miniflare-temp-directory-removal"),
 });
 installCompatibilityPatch("miniflare-web-globals", installMiniflareWebGlobalsPatch);
 installWranglerEsbuildPatch({

@@ -1,9 +1,8 @@
 import crypto from "node:crypto";
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 import type { TestHarnessOptions } from "wrangler";
 import { shouldInstallCompatibilityPatch, shouldInstallCompatibilityPatchGroup } from "./CompatibilityPatches";
@@ -21,6 +20,7 @@ import { installWorkerdChildProcessPatch } from "./patches/WorkerdChildProcessPa
 import { installWorkerThreadsPatch } from "./patches/WorkerThreadsPatch";
 import { installWranglerBunDetectionPatch } from "./patches/WranglerBunDetectionPatch";
 import { installWsCloseHandshakePatch } from "./patches/WsCloseHandshakePatch";
+import { makeTempDirectory } from "./WorkerdReaper";
 
 // Install Bun compatibility patches before importing wrangler or miniflare.
 if (
@@ -60,6 +60,7 @@ installMiniflareSourcePatch({
   loopbackBodyCancellation: shouldInstallCompatibilityPatch("miniflare-loopback-body-cancellation"),
   proxyPropertyStubDisposal: shouldInstallCompatibilityPatch("miniflare-proxy-property-stub-disposal"),
   runtimeConnectionLimit: shouldInstallCompatibilityPatch("miniflare-runtime-connection-limit"),
+  tempDirectoryRemoval: shouldInstallCompatibilityPatch("miniflare-temp-directory-removal"),
 });
 if (shouldInstallCompatibilityPatch("miniflare-web-globals")) {
   installMiniflareWebGlobalsPatch();
@@ -293,7 +294,7 @@ const runDaemon = async () => {
   };
 
   const startRuntime = async (): Promise<Runtime> => {
-    const storageRoot = mkdtempSync(path.join(os.tmpdir(), "bun-test-cloudflare-broker-storage-"));
+    const storageRoot = makeTempDirectory("broker-storage");
     const capturedDevEnvs: Array<{ runtimes?: Array<{ mf?: any }> }> = [];
     const server = createTestHarness({ ...config.serverConfig, workers: fencedSlots.inputs });
     await runWithTestHarnessPersistencePath(storageRoot, () =>

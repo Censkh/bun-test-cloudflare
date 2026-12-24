@@ -76,6 +76,9 @@ export const COMPATABILITY_PATCHES = {
   "miniflare-proxy-property-stub-disposal": { id: "miniflare-proxy-property-stub-disposal", disabledFromVersion: null },
   // Miniflare opens a connection to the runtime for every concurrent call (MiniflareSourcePatch.ts).
   "miniflare-runtime-connection-limit": { id: "miniflare-runtime-connection-limit", disabledFromVersion: null },
+  // Bun ends a parallel worker without the exit hook that removes Miniflare's temporary directory
+  // (MiniflareSourcePatch.ts).
+  "miniflare-temp-directory-removal": { id: "miniflare-temp-directory-removal", disabledFromVersion: null },
   "cloudflare-workers": { id: "cloudflare-workers", disabledFromVersion: null },
   "cloudflare-workers-durable-object": { id: "cloudflare-workers-durable-object", disabledFromVersion: null },
   "cloudflare-workers-worker-entrypoint": { id: "cloudflare-workers-worker-entrypoint", disabledFromVersion: null },
