@@ -8,6 +8,8 @@ export const COMPATABILITY_PATCHES = {
   // Disabled from Bun 1.4.0.
   "web-streams-readable-constructor": { id: "web-streams-readable-constructor", disabledFromVersion: "1.4.0" },
   "web-streams-writable-constructor": { id: "web-streams-writable-constructor", disabledFromVersion: "1.4.0" },
+  // undici 8.13 reads request bodies with ReadableStream.from (WebStreamPatch.ts).
+  "web-streams-readable-from": { id: "web-streams-readable-from", disabledFromVersion: "1.4.0" },
   "web-streams-readable-prototype": { id: "web-streams-readable-prototype", disabledFromVersion: "1.4.0" },
   "web-streams-writable-prototype": { id: "web-streams-writable-prototype", disabledFromVersion: "1.4.0" },
   "global-caches-named": { id: "global-caches-named", disabledFromVersion: "1.4.0" },

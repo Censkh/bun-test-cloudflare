@@ -232,6 +232,32 @@ export const proxyPropertyStubDisposal: MiniflareSourceTransform = {
   ],
 };
 
+/**
+ * Later Miniflare 5 versions keep the fetched method stub in the proxy server's heap, so the test
+ * process can read properties nested in it, but still drop it undisposed when the test process frees
+ * it. The server now disposes the stubs it fetched itself as they are freed.
+ */
+export const proxyFreedStubDisposal: MiniflareSourceTransform = {
+  marker: '(result = await result, typeof result == "function")',
+  name: "the platform proxy's disposal of freed method stubs",
+  replacements: [
+    {
+      pattern: /\(result = await result, typeof result == "function"\)/g,
+      replace: () =>
+        '(result = await result, typeof result == "function" && !!(this.btcfFetchedStubs ??= new WeakSet()).add(result))',
+    },
+    {
+      // The heap holds a function inside Miniflare's wrapper.
+      pattern: /this\.heap\.delete\(targetAddress\)/g,
+      replace: (match) =>
+        `((freed) => freed instanceof __MiniflareFunctionWrapper && this.btcfFetchedStubs?.has(freed.__miniflareWrappedFunction) && freed.__miniflareWrappedFunction[Symbol.dispose]?.())(this.heap.get(targetAddress)), ${match}`,
+    },
+  ],
+};
+
+/** Each Miniflare version's entry Worker matches one of these. */
+export const proxyStubDisposalTransforms = [proxyPropertyStubDisposal, proxyFreedStubDisposal];
+
 export type MiniflareSourceTransformResult = {
   applied: string[];
   /** Transforms whose target code Miniflare still has, in a shape they no longer match. */
@@ -280,7 +306,7 @@ export const installMiniflareSourcePatch = (enabled: {
   proxyPropertyStubDisposal: boolean;
   runtimeConnectionLimit: boolean;
 }) => {
-  const entryWorkerTransforms = enabled.proxyPropertyStubDisposal ? [proxyPropertyStubDisposal] : [];
+  const entryWorkerTransforms = enabled.proxyPropertyStubDisposal ? proxyStubDisposalTransforms : [];
   const transforms = [
     ...(enabled.capnpArenaGrowth ? [capnpArenaGrowth] : []),
     ...(enabled.proxyCallRetention ? [proxyCallRetention] : []),

@@ -24,6 +24,7 @@ test("keeps the Bun 1.4 audited patch boundary", () => {
     "child-process-extra-fd",
     "web-streams-readable-constructor",
     "web-streams-writable-constructor",
+    "web-streams-readable-from",
     "web-streams-readable-prototype",
     "web-streams-writable-prototype",
     "workerd-child-process-unref",

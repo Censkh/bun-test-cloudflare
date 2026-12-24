@@ -8,7 +8,9 @@ import {
   entryWorkerHook,
   loopbackBodyCancellation,
   proxyCallRetention,
+  proxyFreedStubDisposal,
   proxyPropertyStubDisposal,
+  proxyStubDisposalTransforms,
   RUNTIME_CONNECTION_LIMIT,
   runtimeConnectionLimit,
   stoppableSocketTracking,
@@ -53,37 +55,75 @@ test("the Miniflare source transforms fit the installed Miniflare", () => {
   expect(applied).toContain(loopbackBodyCancellation.name);
   expect(applied).toContain(runtimeConnectionLimit.name);
   expect(applied).toContain(entryWorkerHook.name);
-  expect(applyMiniflareSourceTransforms(installedEntryWorkerSource(), [proxyPropertyStubDisposal])).toMatchObject({
-    applied: [proxyPropertyStubDisposal.name],
-    unmatched: [],
-  });
+  const entryWorker = applyMiniflareSourceTransforms(installedEntryWorkerSource(), proxyStubDisposalTransforms);
+  expect(entryWorker.unmatched).toEqual([]);
+  expect([[proxyPropertyStubDisposal.name], [proxyFreedStubDisposal.name]]).toContainEqual(entryWorker.applied);
 });
 
 /**
- * The platform proxy server's answer to a property read, from the installed entry Worker with
- * `transforms` applied: a 204 marked "Function" for a method, or the value it would serialize.
+ * The platform proxy server's answers to a property read and to the test process freeing a value, from
+ * the installed entry Worker with the stub disposal transforms applied. A read answers a method with
+ * the "Function" type, and on versions that keep the method's stub, a 200 with the stub's heap address.
  */
-const installedProxyGet = (transforms: Parameters<typeof applyMiniflareSourceTransforms>[1]) => {
-  const source = installedEntryWorkerSource();
-  const start = source.indexOf("if (opHeader === ProxyOps.GET) {");
-  const end = source.indexOf("} else if (opHeader === ProxyOps.GET_OWN_DESCRIPTOR)", start);
-  const body = applyMiniflareSourceTransforms(
-    source.slice(start + "if (opHeader === ProxyOps.GET) {".length, end),
-    transforms,
-  ).source;
+const installedProxyServer = () => {
+  const { source } = applyMiniflareSourceTransforms(installedEntryWorkerSource(), proxyStubDisposalTransforms);
+  const between = (from: string, to: string) => {
+    const start = source.indexOf(from) + from.length;
+    return source.slice(start, source.indexOf(to, start));
+  };
+  const getBody = between("if (opHeader === ProxyOps.GET) {", "} else if (opHeader === ProxyOps.GET_OWN_DESCRIPTOR)");
+  const freeLoop = /for \(let targetValue of targetHeader\.split\(","\)\) \{[\s\S]*?\n {6}\}/.exec(source)?.[0];
+  const assertName = /(\w+)\(!Number\.isNaN\(targetAddress\)\)/.exec(source)?.[1] ?? "assert";
   const AsyncFunction = (async () => {}).constructor as new (
     ...args: string[]
   ) => (...args: unknown[]) => Promise<unknown>;
-  const get = new AsyncFunction("target", "keyHeader", "CoreHeaders", `let result;${body}return result;`);
-  return (target: unknown, key: string | null) => get(target, key, { OP_RESULT_TYPE: "MF-Op-Result-Type" });
+  const get = new AsyncFunction(
+    "target",
+    "keyHeader",
+    "CoreHeaders",
+    "WORKERS_PLATFORM_IMPL",
+    "stringifyWithStreams",
+    `let result;${getBody}return result;`,
+  );
+  const wrapperClass = /var __MiniflareFunctionWrapper = (class \{[\s\S]*?\n\});/.exec(source)?.[1];
+  const FunctionWrapper = new Function(`return ${wrapperClass};`)() as new (value: unknown) => object;
+  const free = new Function("targetHeader", assertName, "__MiniflareFunctionWrapper", `${freeLoop}`);
+
+  const heap = new Map<number, unknown>();
+  const server = { heap, reducers: {} };
+  const hold = (value: unknown) => {
+    heap.set(heap.size, typeof value === "function" ? new FunctionWrapper(value) : value);
+    return String(heap.size - 1);
+  };
+  const stringifyWithStreams = async (_impl: unknown, value: unknown) => ({ value: hold(value) });
+  return {
+    heap,
+    hold,
+    free: (address: string) => free.call(server, address, () => {}, FunctionWrapper),
+    get: (target: unknown, key: string | null) =>
+      get.call(
+        server,
+        target,
+        key,
+        { OP_RESULT_TYPE: "MF-Op-Result-Type" },
+        {},
+        stringifyWithStreams,
+      ) as Promise<Response>,
+  };
 };
 
-/** A Durable Object stub's method as workerd fetches it when awaited: a stub that can be disposed. */
-const methodStub = () => {
-  const stub = Object.assign(() => {}, { disposed: 0 });
-  (stub as unknown as Record<symbol, () => void>)[Symbol.dispose] = () => {
-    stub.disposed += 1;
+/** A function that counts its disposals, as workerd's RPC stubs can be disposed. */
+const disposableFunction = () => {
+  const disposable = Object.assign(() => {}, { disposed: 0 });
+  (disposable as unknown as Record<symbol, () => void>)[Symbol.dispose] = () => {
+    disposable.disposed += 1;
   };
+  return disposable;
+};
+
+/** A Durable Object stub's method as workerd fetches it when awaited. */
+const methodStub = () => {
+  const stub = disposableFunction();
   class RpcProperty {
     // biome-ignore lint/suspicious/noThenProperty: workerd's RpcProperty is awaitable.
     then(resolve: (value: unknown) => void) {
@@ -93,25 +133,31 @@ const methodStub = () => {
   return { stub, target: { run: new RpcProperty() } };
 };
 
-test("the platform proxy disposes a method stub it fetched to tell a method from a property", async () => {
+test("the platform proxy disposes a method stub it fetched, once the test process can't use it", async () => {
   const { stub, target } = methodStub();
+  const server = installedProxyServer();
 
-  const answer = (await installedProxyGet([proxyPropertyStubDisposal])(target, "run")) as Response;
+  const answer = await server.get(target, "run");
 
-  expect(answer.status).toBe(204);
   expect(answer.headers.get("MF-Op-Result-Type")).toBe("Function");
+  if (answer.status === 200) {
+    expect(stub.disposed).toBe(0);
+    server.free(await answer.text());
+    expect(server.heap.size).toBe(0);
+  }
   expect(stub.disposed).toBe(1);
 });
 
 test("the platform proxy leaves alone a function it holds rather than fetched", async () => {
-  const held = Object.assign(() => {}, { disposed: 0 });
-  (held as unknown as Record<symbol, () => void>)[Symbol.dispose] = () => {
-    held.disposed += 1;
-  };
+  const held = disposableFunction();
+  const server = installedProxyServer();
+  const address = server.hold(held);
 
-  const answer = (await installedProxyGet([proxyPropertyStubDisposal])(held, null)) as Response;
+  const answer = await server.get(held, null);
+  server.free(address);
 
   expect(answer.status).toBe(204);
+  expect(server.heap.size).toBe(0);
   expect(held.disposed).toBe(0);
 });
 

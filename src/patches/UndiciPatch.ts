@@ -7,9 +7,19 @@ type WorkerThreadsWithMarkAsUncloneable = typeof import("node:worker_threads") &
   markAsUncloneable?: (object: object) => void;
 };
 
-const installMarkAsUncloneableFallback = () => {
+const installMarkAsUncloneableFallback = (undiciRoot: string) => {
   const workerThreads = require("node:worker_threads") as WorkerThreadsWithMarkAsUncloneable;
   workerThreads.markAsUncloneable ??= () => {};
+
+  // undici 8.13 copies the function as this module loads. Importing the harness before the setup loads
+  // Wrangler, and this module with it, so give a copy taken too early the fallback too.
+  const webidlPath = path.join(undiciRoot, "lib/web/webidl/index.js");
+  if (require.cache[webidlPath]) {
+    const { webidl } = require(webidlPath) as {
+      webidl: { util: Pick<WorkerThreadsWithMarkAsUncloneable, "markAsUncloneable"> };
+    };
+    webidl.util.markAsUncloneable ??= workerThreads.markAsUncloneable;
+  }
 };
 
 /**
@@ -31,13 +41,12 @@ const retainFetchResponses = (undici: { fetch: (...args: unknown[]) => Promise<R
 };
 
 export const installUndiciPatch = () => {
+  const undiciRoot = path.dirname(require.resolve("undici/package.json"));
   if (shouldInstallCompatibilityPatch("undici-mark-as-uncloneable")) {
-    installMarkAsUncloneableFallback();
+    installMarkAsUncloneableFallback(undiciRoot);
   }
 
-  const undiciPackageJsonPath = require.resolve("undici/package.json");
-  const undiciIndexPath = path.join(path.dirname(undiciPackageJsonPath), "index.js");
-  const undici = require(undiciIndexPath);
+  const undici = require(path.join(undiciRoot, "index.js"));
   if (shouldInstallCompatibilityPatch("undici-fetch-response-retention")) {
     retainFetchResponses(undici);
   }

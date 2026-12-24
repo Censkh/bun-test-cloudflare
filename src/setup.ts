@@ -33,6 +33,7 @@ if (
   shouldInstallCompatibilityPatchGroup("web-streams", [
     "web-streams-readable-constructor",
     "web-streams-writable-constructor",
+    "web-streams-readable-from",
     "web-streams-readable-prototype",
     "web-streams-writable-prototype",
   ])

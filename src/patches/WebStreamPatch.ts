@@ -16,8 +16,31 @@ const patchWebStreamClosedPromiseFallback = (prototype: object) => {
   });
 };
 
+type ReadableStreamWithFrom = typeof ReadableStream & {
+  from?: <T>(source: AsyncIterable<T> | Iterable<T | PromiseLike<T>>) => ReadableStream<T>;
+};
+
+/** `ReadableStream.from`, which Bun lacks before 1.4: reads one value per pull, and ends the source on cancel. */
+export const readableStreamFrom = <T>(source: AsyncIterable<T> | Iterable<T | PromiseLike<T>>): ReadableStream<T> => {
+  const openAsync = (source as AsyncIterable<T>)[Symbol.asyncIterator];
+  const iterator = openAsync ? openAsync.call(source) : (source as Iterable<T | PromiseLike<T>>)[Symbol.iterator]();
+  return new ReadableStream<T>(
+    {
+      async pull(controller) {
+        const { done, value } = await iterator.next();
+        if (done) controller.close();
+        else controller.enqueue(await value);
+      },
+      async cancel(reason) {
+        await iterator.return?.(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+};
+
 export const installWebStreamPatch = () => {
-  const NativeReadableStream = globalThis.ReadableStream;
+  const NativeReadableStream = globalThis.ReadableStream as ReadableStreamWithFrom;
   const NativeWritableStream = globalThis.WritableStream;
 
   class ReadableStreamWithClosedPromise<R = unknown> extends NativeReadableStream<R> {
@@ -95,6 +118,10 @@ export const installWebStreamPatch = () => {
     }
   }
 
+  if (shouldInstallCompatibilityPatch("web-streams-readable-from")) {
+    // The constructor below extends this one, so it inherits the method.
+    NativeReadableStream.from ??= readableStreamFrom;
+  }
   if (shouldInstallCompatibilityPatch("web-streams-readable-constructor")) {
     globalThis.ReadableStream = ReadableStreamWithClosedPromise as typeof ReadableStream;
   }
