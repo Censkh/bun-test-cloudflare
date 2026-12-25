@@ -135,7 +135,7 @@ export const canUseFencedWorkerSlots = (workers: Array<{ input: WorkerInput; nam
     return workers.every(({ input }) => {
       const config = getInlineConfig(input);
       if (Array.isArray(config.containers) && config.containers.length > 0) return false;
-      const bindings = unstable_convertConfigBindingsToStartWorkerBindings(config);
+      const bindings = unstable_convertConfigBindingsToStartWorkerBindings(config) ?? {};
       return Object.values(bindings).every((binding) =>
         isSupportedSlotBinding(binding as { [key: string]: unknown; type: string }, workerNames),
       );

@@ -246,7 +246,7 @@ const runDaemon = async () => {
         if (
           end > http.maxHeaderSize ||
           !lines[0]?.startsWith("GET ") ||
-          !lines.some((line) => /^upgrade:\s*websocket\s*$/i.test(line))
+          !lines.some((line: string) => /^upgrade:\s*websocket\s*$/i.test(line))
         ) {
           socket.destroy();
           return;
