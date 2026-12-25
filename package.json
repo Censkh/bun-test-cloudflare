@@ -7,8 +7,8 @@
   "scripts": {
     "prepublishOnly": "bun run check:fix && bun run test",
     "test": "bun test --timeout 45000",
-    "check": "tsc --noEmit --project tsconfig.json && npx @biomejs/biome check .",
-    "check:fix": "tsc --noEmit --project tsconfig.json && npx @biomejs/biome check --write ."
+    "check": "bun check --project tsconfig.json && npx @biomejs/biome check .",
+    "check:fix": "bun check --no-script --project tsconfig.json && npx @biomejs/biome check --write ."
   },
   "exports": {
     ".": {

@@ -21,7 +21,7 @@ bun add -d bun-test-cloudflare
 
 ## Wrangler Compatibility
 
-`bun-test-cloudflare` requires `wrangler >= 4.104.0`. CI tests Wrangler 4.104.0, 4.110.0, and the latest release against Bun 1.3.14, 1.4.2, and canary.
+`bun-test-cloudflare` requires `wrangler >= 4.104.0`. CI tests Wrangler 4.104.0, 4.110.0, and the latest release against Bun 1.3.14, 1.4.2, 1.5.0, and canary.
 
 Wrangler 4.151.3 and later refuse to dispatch requests under Bun, because Bun's own `fetch()` ignores the undici dispatcher Miniflare uses. The setup gives Miniflare the real undici package, so it also turns that check off (the `wrangler-bun-detection` patch). This loads Wrangler while the preload runs.
 
