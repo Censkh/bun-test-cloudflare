@@ -4,10 +4,12 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -24,6 +26,10 @@ import path from "node:path";
  * inputs leave them out: each is traced from the input that imports it to the file whose content its
  * collected name's hash is (`collectedModuleSources`), and a build with one that can't be traced isn't
  * kept, as its changes would go unseen.
+ *
+ * An entry's directory has the time it was last used as its mtime. Storing a build removes the entries
+ * unused for `MAX_UNUSED_MS`, and the longest unused beyond `MAX_ENTRIES` (`removeUnusedBuilds`): a build is
+ * tens of megabytes, and one whose key isn't made again, as after a change of its config, is never replaced.
  */
 
 type InputRecord = { size: number; mtimeMs: number; sha256: string };
@@ -32,6 +38,9 @@ type InputRecord = { size: number; mtimeMs: number; sha256: string };
  * collected) are built again.
  */
 const MANIFEST_VERSION = 2;
+
+const MAX_UNUSED_MS = 3 * 24 * 60 * 60 * 1000;
+const MAX_ENTRIES = 200;
 
 type Manifest = { version: number; inputs: Record<string, InputRecord> };
 
@@ -123,10 +132,41 @@ export const restoreCachedBuild = (cacheDir: string, outdir: string) => {
   }
   const output = path.join(cacheDir, "output");
   if (manifest.version !== MANIFEST_VERSION || !existsSync(output) || !isCurrent(manifest)) return false;
+  try {
+    // Before the copy, so another run storing a build doesn't remove this one meanwhile.
+    const now = new Date();
+    utimesSync(cacheDir, now, now);
+  } catch {
+    // Removed since its manifest was read.
+    return false;
+  }
   rmSync(outdir, { force: true, recursive: true });
   // A copy-on-write clone where the file system has them (APFS, Btrfs): a build is tens of megabytes.
   cpSync(output, outdir, { recursive: true, mode: constants.COPYFILE_FICLONE });
   return true;
+};
+
+/** Removes the builds in `cacheRoot` that have gone unused, and the copies crashed runs left half-made. */
+export const removeUnusedBuilds = (cacheRoot: string, now = Date.now()) => {
+  const entries = readdirSync(cacheRoot)
+    .flatMap((name) => {
+      const directory = path.join(cacheRoot, name);
+      try {
+        return [{ directory, usedAt: statSync(directory).mtimeMs }];
+      } catch {
+        // Another run removed it, or renamed it into place.
+        return [];
+      }
+    })
+    .sort((a, b) => b.usedAt - a.usedAt);
+  for (const [index, { directory, usedAt }] of entries.entries()) {
+    if (index < MAX_ENTRIES && now - usedAt < MAX_UNUSED_MS) continue;
+    try {
+      rmSync(directory, { force: true, recursive: true });
+    } catch {
+      // Another run is removing it too: what is left goes the next time.
+    }
+  }
 };
 
 /**
@@ -162,6 +202,7 @@ export const storeBuild = (cacheDir: string, outdir: string, metafilePath: strin
     );
     rmSync(cacheDir, { force: true, recursive: true });
     renameSync(staging, cacheDir);
+    removeUnusedBuilds(path.dirname(cacheDir));
   } catch {
     // Caching is only an optimization.
   }

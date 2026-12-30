@@ -3,7 +3,13 @@ import crypto from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getWorkerBuildCacheDir, restoreCachedBuild, storeBuild } from "../src/WorkerBuildCache";
+import {
+  getWorkerBuildCacheDir,
+  getWorkerBuildCacheRoot,
+  removeUnusedBuilds,
+  restoreCachedBuild,
+  storeBuild,
+} from "../src/WorkerBuildCache";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -46,6 +52,33 @@ test("a changed or removed input builds again", () => {
   storeBuild(cacheDir, outdir, metafile, [root]);
   rmSync(path.join(root, "worker.ts"));
   expect(restoreCachedBuild(cacheDir, path.join(root, "removed"))).toBe(false);
+});
+
+test("storing a build removes those unused for three days, and keeps one that was used since", () => {
+  const { root, outdir, metafile, cacheDir } = built();
+  const used = getWorkerBuildCacheDir(root, "used", "wrangler");
+  const unused = getWorkerBuildCacheDir(root, "unused", "wrangler");
+  const fourDaysAgo = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000);
+  for (const directory of [used, unused]) storeBuild(directory, outdir, metafile, [root]);
+  for (const directory of [used, unused]) utimesSync(directory, fourDaysAgo, fourDaysAgo);
+  expect(restoreCachedBuild(used, path.join(root, "next-run"))).toBe(true);
+  storeBuild(cacheDir, outdir, metafile, [root]);
+  expect([cacheDir, used, unused].map((directory) => existsSync(directory))).toEqual([true, true, false]);
+});
+
+test("only the 200 builds used last are kept", () => {
+  const { root } = built();
+  const cacheRoot = getWorkerBuildCacheRoot(root);
+  const now = Date.now();
+  for (let age = 0; age < 203; age++) {
+    const directory = path.join(cacheRoot, `build-${age}`);
+    mkdirSync(directory, { recursive: true });
+    const usedAt = new Date(now - age * 1000);
+    utimesSync(directory, usedAt, usedAt);
+  }
+  removeUnusedBuilds(cacheRoot, now);
+  expect(existsSync(path.join(cacheRoot, "build-199"))).toBe(true);
+  for (const age of [200, 201, 202]) expect(existsSync(path.join(cacheRoot, `build-${age}`))).toBe(false);
 });
 
 test("a build with no inputs to check is never cached", () => {
